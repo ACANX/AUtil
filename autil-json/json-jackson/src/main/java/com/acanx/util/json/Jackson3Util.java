@@ -473,10 +473,14 @@ public class Jackson3Util {
      * <p>换行符固定为 {@code "\n"}（不跟随系统 {@code line.separator}），保证输出跨平台一致；
      * 数组缩进保持 Jackson 默认的单空格风格，仅固定换行符。</p>
      *
+     * <p><b>镜像说明：</b>与 JacksonUtil 中同名方法构成 Jackson 2/3 镜像
+     * （两版本的 DefaultPrettyPrinter/DefaultIndenter 类名相同但包不同），
+     * 无法提取公共类，故 NOSONAR 抑制重复告警。</p>
+     *
      * @param indent 缩进空格数
      * @return DefaultPrettyPrinter
      */
-    private static DefaultPrettyPrinter createPrettyPrinter(int indent) {
+    private static DefaultPrettyPrinter createPrettyPrinter(int indent) { // NOSONAR: Jackson 2/3 镜像实现，不同包同名 API 无法共享
         DefaultPrettyPrinter printer = new DefaultPrettyPrinter();
         printer.indentObjectsWith(new DefaultIndenter(" ".repeat(Math.max(1, indent)), "\n"));
         printer.indentArraysWith(new DefaultIndenter(" ", "\n"));
