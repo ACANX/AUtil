@@ -9,8 +9,9 @@ import java.util.Map;
  *  HttpResponse
  */
 public class HResponse implements AutoCloseable {
-
+    private int _VERSION;
     private int statusCode;
+    private Map<String, String> header;
     private Map<String, List<String>> headers;
     private String body;
     private boolean error;
