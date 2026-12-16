@@ -9,12 +9,14 @@ import java.util.Map;
  *  HttpRequest
  */
 public class HRequest {
-
+    private String _VERSION = 11;
     // 其他字段保持不变
     private HttpClient.Version httpVersion = HttpClient.Version.HTTP_2;
     private String method = HTTPConst.GET;
     private String url;
     private Map<String, String> params;
+    private Map<String, String> header;
+    // TODO 改成List类型的值
     private Map<String, String> headers;
     private Map<String, String> cookies;
     private String body;
