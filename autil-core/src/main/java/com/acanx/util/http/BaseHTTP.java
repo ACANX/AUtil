@@ -4,8 +4,8 @@ import com.acanx.annotation.Alpha;
 import com.acanx.c.Const;
 import com.acanx.c.HTTPConst;
 import com.acanx.c.MimeConst;
-import com.acanx.util.URLUtil;
 import com.acanx.util.StringUtil;
+import com.acanx.util.URLUtil;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -16,8 +16,6 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.StringJoiner;
-import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
@@ -96,8 +94,8 @@ public class BaseHTTP {
             response.setStatusCode(httpResponse.statusCode());
             // 8.1 响应头按值个数拆分：单值头进 header，多值头进 headers，两者互补不重复
             Map<String, List<String>> responseHeaders = httpResponse.headers().map();
-            response.setHeaders(toMultiValueHeaders(responseHeaders));
-            response.setHeader(toSingleValueHeaders(responseHeaders));
+            response.setHeaders(HttpHeaderUtil.toMultiValueHeaders(responseHeaders));
+            response.setHeader(HttpHeaderUtil.toSingleValueHeaders(responseHeaders));
             response.setBody(httpResponse.body());
         } catch (IOException e) {
             response.setError(true);
@@ -113,51 +111,6 @@ public class BaseHTTP {
         // }
         context.setVersionSchema(config.getVersionSchema());
         context.setResponse(response);
-    }
-
-    /**
-     * 提取单值响应头（仅取值个数为 1 的头部）
-     *
-     * <p>多值头部（如多个 {@code Set-Cookie}）不进入本结果，只保留在
-     * {@link HResponse#getHeaders()} 中；空值的头部两边都不保留。</p>
-     *
-     * @param headers 原始响应头
-     * @return        单值响应头（键名保持响应原文，查找时忽略大小写）
-     */
-    private static Map<String, String> toSingleValueHeaders(Map<String, List<String>> headers) {
-        Map<String, String> singleValueHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        if (headers == null || headers.isEmpty()) {
-            return singleValueHeaders;
-        }
-        headers.forEach((name, values) -> {
-            if (name == null || values == null || values.size() != 1) {
-                return;
-            }
-            singleValueHeaders.put(name, values.get(0));
-        });
-        return singleValueHeaders;
-    }
-
-    /**
-     * 提取多值响应头（仅取值个数大于 1 的头部）
-     *
-     * <p>单值头部不进入本结果，只保留在 {@link HResponse#getHeader()} 中；空值的头部两边都不保留。</p>
-     *
-     * @param headers 原始响应头
-     * @return        多值响应头（键名保持响应原文，查找时忽略大小写）
-     */
-    private static Map<String, List<String>> toMultiValueHeaders(Map<String, List<String>> headers) {
-        Map<String, List<String>> multiValueHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        if (headers == null || headers.isEmpty()) {
-            return multiValueHeaders;
-        }
-        headers.forEach((name, values) -> {
-            if (name == null || values == null || values.size() <= 1) {
-                return;
-            }
-            multiValueHeaders.put(name, values);
-        });
-        return multiValueHeaders;
     }
 
     /**
@@ -179,14 +132,7 @@ public class BaseHTTP {
      */
     @Alpha
     public static String buildFullUrl(String baseUrl, Map<String, String> params) {
-        if (params == null || params.isEmpty()) {
-            return baseUrl;
-        }
-        StringJoiner sj = new StringJoiner(Const.STR_AND, baseUrl.contains(Const.STR_QUESTION) ? Const.STR_AND : Const.STR_QUESTION, Const.STR_EMPTY);
-        for (Map.Entry<String, String> entry : params.entrySet()) {
-            sj.add(URLUtil.encodeParameter(entry));
-        }
-        return baseUrl + sj.toString();
+        return HttpUrlUtil.buildFullUrl(baseUrl, params);
     }
 
     private static void setHeader(HttpURLConnection connection, Map<String, String> header) {
