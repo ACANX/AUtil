@@ -50,18 +50,53 @@ public class HRequest {
         this.header = header;
     }
 
+    /**
+     * 获取单值请求头
+     *
+     * <p>键名忽略大小写（与 {@code HttpURLConnection} 的请求头语义一致）。</p>
+     *
+     * @param key 头名称
+     * @return    头值，不存在时返回 null
+     */
     public String getHeader(String key) {
-        return getHeader(key);
+        if (header == null || key == null) {
+            return null;
+        }
+        for (Map.Entry<String, String> entry : header.entrySet()) {
+            if (key.equalsIgnoreCase(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
+    /**
+     * 获取多值请求头
+     *
+     * <p>键名忽略大小写；{@link #headers} 尚未设置时返回 null，不抛 NPE。</p>
+     *
+     * @param key 头名称
+     * @return    头值列表，不存在时返回 null
+     */
     public List<String> getHeaders(String key) {
-        return getHeaders().get(key);
+        if (headers == null || key == null) {
+            return null;
+        }
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (key.equalsIgnoreCase(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
-
-
-    public void setHeaders(Map<String, String> headers) {
-        this.setHeaders(headers);
+    /**
+     * 设置多值请求头
+     *
+     * @param headers 多值请求头
+     */
+    public void setHeaders(Map<String, List<String>> headers) {
+        this.headers = headers;
     }
 
     public int getVersionSchema() {
