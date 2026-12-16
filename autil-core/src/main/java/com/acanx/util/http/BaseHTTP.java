@@ -14,8 +14,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
@@ -77,8 +79,8 @@ public class BaseHTTP {
                 requestBuilder.method(method, HttpRequest.BodyPublishers.noBody());
             }
             // 5. 设置请求头
-            if (null != config.getHeaders() && !config.getHeaders().isEmpty()){
-                config.getHeaders().forEach(requestBuilder::header);
+            if (null != config.getHeader() && !config.getHeader().isEmpty()){
+                config.getHeader().forEach(requestBuilder::header);
             }
             // 6. 设置 Cookie
             if (config.getCookies() != null && !config.getCookies().isEmpty()) {
@@ -90,8 +92,12 @@ public class BaseHTTP {
             // 7. 发送请求并获取响应
             HttpResponse<String> httpResponse = client.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString());
             // 8. 处理响应数据
+            response.setVersionSchema(toVersionSchema(httpResponse.version()));
             response.setStatusCode(httpResponse.statusCode());
-            response.setHeaders(httpResponse.headers().map());
+            // 8.1 响应头按值个数拆分：单值头进 header，多值头进 headers，两者互补不重复
+            Map<String, List<String>> responseHeaders = httpResponse.headers().map();
+            response.setHeaders(toMultiValueHeaders(responseHeaders));
+            response.setHeader(toSingleValueHeaders(responseHeaders));
             response.setBody(httpResponse.body());
         } catch (IOException e) {
             response.setError(true);
@@ -105,7 +111,63 @@ public class BaseHTTP {
             //    connection.disconnect();
             // }
         // }
+        context.setVersionSchema(config.getVersionSchema());
         context.setResponse(response);
+    }
+
+    /**
+     * 提取单值响应头（仅取值个数为 1 的头部）
+     *
+     * <p>多值头部（如多个 {@code Set-Cookie}）不进入本结果，只保留在
+     * {@link HResponse#getHeaders()} 中；空值的头部两边都不保留。</p>
+     *
+     * @param headers 原始响应头
+     * @return        单值响应头（键名保持响应原文，查找时忽略大小写）
+     */
+    private static Map<String, String> toSingleValueHeaders(Map<String, List<String>> headers) {
+        Map<String, String> singleValueHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if (headers == null || headers.isEmpty()) {
+            return singleValueHeaders;
+        }
+        headers.forEach((name, values) -> {
+            if (name == null || values == null || values.size() != 1) {
+                return;
+            }
+            singleValueHeaders.put(name, values.get(0));
+        });
+        return singleValueHeaders;
+    }
+
+    /**
+     * 提取多值响应头（仅取值个数大于 1 的头部）
+     *
+     * <p>单值头部不进入本结果，只保留在 {@link HResponse#getHeader()} 中；空值的头部两边都不保留。</p>
+     *
+     * @param headers 原始响应头
+     * @return        多值响应头（键名保持响应原文，查找时忽略大小写）
+     */
+    private static Map<String, List<String>> toMultiValueHeaders(Map<String, List<String>> headers) {
+        Map<String, List<String>> multiValueHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if (headers == null || headers.isEmpty()) {
+            return multiValueHeaders;
+        }
+        headers.forEach((name, values) -> {
+            if (name == null || values == null || values.size() <= 1) {
+                return;
+            }
+            multiValueHeaders.put(name, values);
+        });
+        return multiValueHeaders;
+    }
+
+    /**
+     * 将 JDK HttpClient 协商得到的协议版本转换为数字形式
+     *
+     * @param version HttpClient 协议版本
+     * @return        HTTP/2 返回 2，HTTP/1.1 返回 11
+     */
+    private static int toVersionSchema(HttpClient.Version version) {
+        return HttpClient.Version.HTTP_2 == version ? 2 : 11;
     }
 
     /**
@@ -126,6 +188,15 @@ public class BaseHTTP {
         }
         return baseUrl + sj.toString();
     }
+
+    private static void setHeader(HttpURLConnection connection, Map<String, String> header) {
+        if (header != null) {
+            for (Map.Entry<String, String> entry : header.entrySet()) {
+                connection.setRequestProperty(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
 
     /**
      * 设置请求头
@@ -201,13 +272,13 @@ public class BaseHTTP {
      * POST请求
      *
      * @param url     资源地址
-     * @param headers 请求头
+     * @param header 请求头
      * @param body    请求体
      * @return        响应
      */
     @Alpha
-    public static HResponse post(String url, Map<String, String> headers, String body) {
-        return post(url, null,null, headers, body);
+    public static HResponse post(String url, Map<String, String> header, String body) {
+        return post(url, null,null, header, body);
     }
 
     /**
@@ -215,13 +286,13 @@ public class BaseHTTP {
      *
      * @param url       资源地址
      * @param params    URL参数
-     * @param headers   请求头
+     * @param header   请求头
      * @param body      请求体
      * @return          响应
      */
     @Alpha
-    public static HResponse post(String url, Map<String, String> params, Map<String, String> headers, String body) {
-        return post(url, params, null, headers, body);
+    public static HResponse post(String url, Map<String, String> params, Map<String, String> header, String body) {
+        return post(url, params, null, header, body);
     }
 
     /**
@@ -230,19 +301,19 @@ public class BaseHTTP {
      * @param url     资源地址
      * @param params  URL参数
      * @param cookie  Cookie
-     * @param headers 请求头
+     * @param header 请求头
      * @param body    请求体
      * @return        响应
      */
     @Alpha
-    public static HResponse post(String url, Map<String, String> params, Map<String, String> cookie, Map<String, String> headers, String body) {
+    public static HResponse post(String url, Map<String, String> params, Map<String, String> cookie, Map<String, String> header, String body) {
         return getHttpResponse(HRequest.builder()
                 .method(HTTPConst.POST)
                 .url(url)
                 .params(params)
                 .contentType(MimeConst.JSON)
                 .cookies(cookie)
-                .headers(headers)
+                .header(header)
                 .body(body)
                 .build());
     }
