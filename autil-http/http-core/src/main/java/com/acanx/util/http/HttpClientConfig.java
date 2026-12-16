@@ -49,6 +49,7 @@ public class HttpClientConfig {
      * 构造函数
      */
     public HttpClientConfig() {
+        // 默认配置实例；推荐使用 builder() 构建并按需覆盖配置项
     }
 
     /**

@@ -8,6 +8,7 @@ import com.acanx.util.http.HttpClientConfig;
 import com.acanx.util.http.HttpException;
 import com.acanx.util.http.HttpHeaderUtil;
 import com.acanx.util.http.HttpProvider;
+import com.acanx.util.http.HttpRedirectPolicy;
 import com.acanx.util.http.HttpRequestUtil;
 import com.acanx.util.http.HttpResponseUtil;
 import com.acanx.util.http.HttpVersion;
@@ -26,13 +27,14 @@ import okhttp3.ResponseBody;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 import java.security.SecureRandom;
-import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -80,17 +82,10 @@ public class OkHttpProvider implements HttpProvider {
         if (capability == null) {
             return false;
         }
-        switch (capability) {
-            case HTTP_2:
-            case ASYNC:
-            case CONNECTION_POOL:
-            case PROXY:
-            case CUSTOM_SSL:
-            case REDIRECT:
-                return true;
-            default:
-                return false;
-        }
+        return switch (capability) {
+            case HTTP_2, ASYNC, CONNECTION_POOL, PROXY, CUSTOM_SSL, REDIRECT -> true;
+            default -> false;
+        };
     }
 
     @Override
@@ -158,9 +153,7 @@ public class OkHttpProvider implements HttpProvider {
     private OkHttpClient resolveClient(HRequest request) {
         OkHttpClient base = client();
         HttpClientConfig cfg = this.config;
-        HttpVersion version = request != null && request.getHttpVersion() != null
-                ? HttpVersionMapper.fromJdk(request.getHttpVersion())
-                : (cfg != null && cfg.getHttpVersion() != null ? cfg.getHttpVersion() : HttpVersion.HTTP_1_1);
+        HttpVersion version = resolveVersion(request, cfg);
         boolean timeoutOverride = request != null && (request.getConnectTimeout() > 0 || request.getReadTimeout() > 0);
         if (!timeoutOverride && protocolsOf(base).equals(protocols(version))) {
             return base;
@@ -173,6 +166,23 @@ public class OkHttpProvider implements HttpProvider {
             derived.readTimeout(request.getReadTimeout(), TimeUnit.MILLISECONDS);
         }
         return derived.build();
+    }
+
+    /**
+     * 解析协议版本：单次请求非空时覆盖配置，最后回退 HTTP/1.1
+     *
+     * @param request 请求对象，可为 null
+     * @param cfg     客户端配置，可为 null
+     * @return 协议版本
+     */
+    private HttpVersion resolveVersion(HRequest request, HttpClientConfig cfg) {
+        if (request != null && request.getHttpVersion() != null) {
+            return HttpVersionMapper.fromJdk(request.getHttpVersion());
+        }
+        if (cfg != null && cfg.getHttpVersion() != null) {
+            return cfg.getHttpVersion();
+        }
+        return HttpVersion.HTTP_1_1;
     }
 
     /**
@@ -202,31 +212,85 @@ public class OkHttpProvider implements HttpProvider {
      */
     private OkHttpClient createClient() {
         HttpClientConfig cfg = config;
-        int connectTimeoutMs = cfg != null && cfg.getConnectTimeoutMs() > 0
-                ? cfg.getConnectTimeoutMs() : HttpClientConfig.DEFAULT_CONNECT_TIMEOUT_MS;
-        int readTimeoutMs = cfg != null && cfg.getReadTimeoutMs() > 0
-                ? cfg.getReadTimeoutMs() : HttpClientConfig.DEFAULT_READ_TIMEOUT_MS;
         OkHttpClient.Builder builder = new OkHttpClient.Builder()
-                .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
-                .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
-                .protocols(protocols(cfg != null && cfg.getHttpVersion() != null
-                        ? cfg.getHttpVersion() : HttpVersion.HTTP_1_1));
-        boolean redirects = cfg == null || cfg.getRedirectPolicy() == null
-                || cfg.getRedirectPolicy() != com.acanx.util.http.HttpRedirectPolicy.NEVER;
-        builder.followRedirects(redirects).followSslRedirects(redirects);
+                .connectTimeout(resolveConnectTimeout(cfg), TimeUnit.MILLISECONDS)
+                .readTimeout(resolveReadTimeout(cfg), TimeUnit.MILLISECONDS)
+                .protocols(protocols(resolveVersion(null, cfg)));
+        applyRedirectPolicy(builder, cfg);
+        applyProxy(builder, cfg);
+        applyConnectionPool(builder, cfg);
         if (cfg != null) {
-            if (cfg.getProxyHost() != null && !cfg.getProxyHost().isBlank() && cfg.getProxyPort() > 0) {
-                builder.proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(cfg.getProxyHost(), cfg.getProxyPort())));
-            }
-            if (cfg.getMaxConnections() > 0 || cfg.getKeepAliveMinutes() > 0) {
-                int maxIdle = cfg.getMaxConnections() > 0 ? cfg.getMaxConnections() : 5;
-                int keepAlive = cfg.getKeepAliveMinutes() > 0 ? cfg.getKeepAliveMinutes() : 5;
-                builder.connectionPool(new ConnectionPool(maxIdle, keepAlive, TimeUnit.MINUTES));
-            }
             applySsl(builder, cfg);
             builder.retryOnConnectionFailure(cfg.isRetryOnConnectionFailure());
         }
         return builder.build();
+    }
+
+    /**
+     * 解析连接超时（配置值优先，最后内置默认）
+     *
+     * @param cfg 客户端配置，可为 null
+     * @return 连接超时（毫秒）
+     */
+    private int resolveConnectTimeout(HttpClientConfig cfg) {
+        if (cfg != null && cfg.getConnectTimeoutMs() > 0) {
+            return cfg.getConnectTimeoutMs();
+        }
+        return HttpClientConfig.DEFAULT_CONNECT_TIMEOUT_MS;
+    }
+
+    /**
+     * 解析读取超时（配置值优先，最后内置默认）
+     *
+     * @param cfg 客户端配置，可为 null
+     * @return 读取超时（毫秒）
+     */
+    private int resolveReadTimeout(HttpClientConfig cfg) {
+        if (cfg != null && cfg.getReadTimeoutMs() > 0) {
+            return cfg.getReadTimeoutMs();
+        }
+        return HttpClientConfig.DEFAULT_READ_TIMEOUT_MS;
+    }
+
+    /**
+     * 应用重定向策略
+     *
+     * @param builder OkHttpClient Builder
+     * @param cfg     客户端配置，可为 null
+     */
+    private void applyRedirectPolicy(OkHttpClient.Builder builder, HttpClientConfig cfg) {
+        boolean redirects = cfg == null || cfg.getRedirectPolicy() != HttpRedirectPolicy.NEVER;
+        builder.followRedirects(redirects).followSslRedirects(redirects);
+    }
+
+    /**
+     * 应用代理配置
+     *
+     * @param builder OkHttpClient Builder
+     * @param cfg     客户端配置，可为 null
+     */
+    private void applyProxy(OkHttpClient.Builder builder, HttpClientConfig cfg) {
+        if (cfg == null) {
+            return;
+        }
+        if (cfg.getProxyHost() != null && !cfg.getProxyHost().isBlank() && cfg.getProxyPort() > 0) {
+            builder.proxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(cfg.getProxyHost(), cfg.getProxyPort())));
+        }
+    }
+
+    /**
+     * 应用连接池配置
+     *
+     * @param builder OkHttpClient Builder
+     * @param cfg     客户端配置，可为 null
+     */
+    private void applyConnectionPool(OkHttpClient.Builder builder, HttpClientConfig cfg) {
+        if (cfg == null || (cfg.getMaxConnections() <= 0 && cfg.getKeepAliveMinutes() <= 0)) {
+            return;
+        }
+        int maxIdle = cfg.getMaxConnections() > 0 ? cfg.getMaxConnections() : 5;
+        int keepAlive = cfg.getKeepAliveMinutes() > 0 ? cfg.getKeepAliveMinutes() : 5;
+        builder.connectionPool(new ConnectionPool(maxIdle, keepAlive, TimeUnit.MINUTES));
     }
 
     /**
@@ -243,13 +307,33 @@ public class OkHttpProvider implements HttpProvider {
         }
         if (sslContext != null) {
             if (trustManager == null) {
-                trustManager = new PassThroughX509TrustManager();
+                trustManager = defaultTrustManager();
             }
             builder.sslSocketFactory(sslContext.getSocketFactory(), trustManager);
         }
         if (cfg.getHostnameVerifier() != null) {
             builder.hostnameVerifier(cfg.getHostnameVerifier());
         }
+    }
+
+    /**
+     * 获取 JVM 默认信任管理器（用于 OKHttp 配套校验，实际握手仍由自定义 SSLContext 完成）
+     *
+     * @return 默认 X509TrustManager
+     */
+    private X509TrustManager defaultTrustManager() {
+        try {
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            factory.init((KeyStore) null);
+            for (TrustManager manager : factory.getTrustManagers()) {
+                if (manager instanceof X509TrustManager x509) {
+                    return x509;
+                }
+            }
+        } catch (GeneralSecurityException e) {
+            throw new HttpException("初始化默认 TrustManager 失败: " + e.getMessage(), e);
+        }
+        throw new HttpException("未找到可用的 X509TrustManager");
     }
 
     /**
@@ -277,16 +361,37 @@ public class OkHttpProvider implements HttpProvider {
      */
     private Request buildRequest(HRequest request, HttpClientConfig cfg) {
         String method = HttpRequestUtil.resolveMethod(request);
-        String fullUrl = HttpRequestUtil.resolveUrl(request);
-        HttpUrl httpUrl;
-        try {
-            httpUrl = HttpUrl.get(fullUrl);
-        } catch (IllegalArgumentException e) {
-            throw new HttpException("非法请求地址: " + e.getMessage(), e);
-        }
+        HttpUrl httpUrl = parseUrl(HttpRequestUtil.resolveUrl(request));
         Map<String, List<String>> headers = HttpHeaderUtil.buildRequestHeaders(
                 request, cfg != null ? cfg.getEffectiveDefaultHeaders() : null);
         Request.Builder builder = new Request.Builder().url(httpUrl);
+        applyHeaders(builder, headers);
+        RequestBody requestBody = resolveRequestBody(request, method, headers);
+        builder.method(method, requestBody);
+        return builder.build();
+    }
+
+    /**
+     * 解析完整 URL
+     *
+     * @param fullUrl 完整 URL
+     * @return OkHttp HttpUrl
+     */
+    private HttpUrl parseUrl(String fullUrl) {
+        try {
+            return HttpUrl.get(fullUrl);
+        } catch (IllegalArgumentException e) {
+            throw new HttpException("非法请求地址: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 写入请求头
+     *
+     * @param builder Request.Builder
+     * @param headers 合并后的请求头
+     */
+    private void applyHeaders(Request.Builder builder, Map<String, List<String>> headers) {
         for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
             for (String value : entry.getValue()) {
                 if (value != null) {
@@ -294,22 +399,33 @@ public class OkHttpProvider implements HttpProvider {
                 }
             }
         }
-        RequestBody requestBody = null;
-        if (HttpHeaderUtil.isBodyAllowed(method)) {
-            MediaType mediaType = mediaTypeOf(headers);
-            byte[] bodyBytes = request.getBodyBytes();
-            String body = request.getBody();
-            if (bodyBytes != null && bodyBytes.length > 0) {
-                requestBody = RequestBody.create(bodyBytes, mediaType);
-            } else if (body != null && !body.isBlank()) {
-                requestBody = RequestBody.create(body, mediaType);
-            }
-            if (requestBody == null && requiresRequestBody(method)) {
-                requestBody = RequestBody.create(new byte[0], mediaType);
-            }
+    }
+
+    /**
+     * 构造请求体（字节体优先于字符串体，不携带体的方法返回 null）
+     *
+     * @param request 请求对象
+     * @param method  HTTP 方法
+     * @param headers 合并后的请求头
+     * @return RequestBody，可为 null
+     */
+    private RequestBody resolveRequestBody(HRequest request, String method, Map<String, List<String>> headers) {
+        if (!HttpHeaderUtil.isBodyAllowed(method)) {
+            return null;
         }
-        builder.method(method, requestBody);
-        return builder.build();
+        MediaType mediaType = mediaTypeOf(headers);
+        byte[] bodyBytes = request.getBodyBytes();
+        String body = request.getBody();
+        RequestBody requestBody = null;
+        if (bodyBytes != null && bodyBytes.length > 0) {
+            requestBody = RequestBody.create(bodyBytes, mediaType);
+        } else if (body != null && !body.isBlank()) {
+            requestBody = RequestBody.create(body, mediaType);
+        }
+        if (requestBody == null && requiresRequestBody(method)) {
+            requestBody = RequestBody.create(new byte[0], mediaType);
+        }
+        return requestBody;
     }
 
     /**
@@ -402,31 +518,6 @@ public class OkHttpProvider implements HttpProvider {
             target.connectionPool().evictAll();
         } catch (Exception ignored) {
             // 忽略关闭异常
-        }
-    }
-
-    /**
-     * 透传信任管理器
-     *
-     * <p>当使用方仅提供 {@link SSLContext} 而未显式提供 {@link X509TrustManager} 时，
-     * 证书校验由 {@link SSLContext} 内部配置的 TrustManager 负责，本实现仅作为
-     * OkHttp 的占位适配器，不做额外校验。</p>
-     */
-    private static final class PassThroughX509TrustManager implements X509TrustManager {
-
-        @Override
-        public void checkClientTrusted(X509Certificate[] chain, String authType) {
-            // 由 SSLContext 内部 TrustManager 负责校验
-        }
-
-        @Override
-        public void checkServerTrusted(X509Certificate[] chain, String authType) {
-            // 由 SSLContext 内部 TrustManager 负责校验
-        }
-
-        @Override
-        public X509Certificate[] getAcceptedIssuers() {
-            return new X509Certificate[0];
         }
     }
 }

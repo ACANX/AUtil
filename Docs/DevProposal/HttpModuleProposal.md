@@ -430,7 +430,7 @@ public enum HttpVersion {
 | `proxyHost` | String | null | 代理主机 |
 | `proxyPort` | int | 0 | 代理端口（0 表示不使用代理） |
 | `sslContext` | javax.net.ssl.SSLContext | null | 自定义 SSL 上下文 |
-| `trustManager` | javax.net.ssl.X509TrustManager | null | 信任管理器（OkHttp 需要配套使用；未提供时由 `sslContext` 内部 TrustManager 负责校验） |
+| `trustManager` | javax.net.ssl.X509TrustManager | null | 信任管理器（OkHttp 需要配套使用；未提供时使用 JVM 默认 TrustManager 作为配套校验器） |
 | `hostnameVerifier` | javax.net.ssl.HostnameVerifier | null | 主机名校验器 |
 | `maxConnections` | int | 实现默认 | 连接池最大连接数 |
 | `maxConnectionsPerRoute` | int | 实现默认 | 单路由最大连接数 |
@@ -813,3 +813,9 @@ HResponse response = HttpUtil.send(
 | `http-ahc` 能力声明 | 含 `ASYNC`（可选） | 仅 `CONNECTION_POOL`、`PROXY`、`CUSTOM_SSL`、`REDIRECT` | 首版为 classic 同步客户端，未实现原生异步与 HTTP/2，不虚报能力 |
 | `HttpClientConfig` 配置项 | 无 `trustManager` | 新增 `trustManager`（`X509TrustManager`） | OkHttp 的 `sslSocketFactory` 需要配套 TrustManager；未提供时由 `SSLContext` 内部 TrustManager 负责校验 |
 | `HttpProviders` 失败提供者处理 | 跳过失败实现 | 跳过并限制失败次数上限 64 | 避免极端情况下 `ServiceLoader` 迭代异常导致死循环 |
+
+### 2026-12-17：SonarCloud PR #247 问题修复
+
+- ✅ 修复 SonarCloud PR #247 反馈的 26 项问题（认知复杂度重构、switch 分支合并、嵌套三元提取、循环 break/continue 精简、`System.out` 改为 `java.util.logging`、异常捕获范围收敛、`StringBuilder` 判空、未使用导入、`instanceof` 模式匹配、测试中 `Thread.sleep` 改为调度器延迟、字节数组字面量写法）
+- ✅ OkHttp 自定义 `SSLContext` 未提供 `TrustManager` 时改用 JVM 默认 `TrustManager` 作为配套校验器，移除空校验的透传 TrustManager
+- ✅ 五个模块测试与打包回归通过（`http-core` 9 项、`http-jhc` 18 项、`http-ahc` 18 项、`http-ohc` 18 项、`autil-core` 56 项）

@@ -19,10 +19,12 @@ import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder;
+import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.ParseException;
 import org.apache.hc.core5.http.ProtocolVersion;
 import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
@@ -32,6 +34,7 @@ import org.apache.hc.core5.util.Timeout;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -81,15 +84,10 @@ public class ApacheHttpProvider implements HttpProvider {
         if (capability == null) {
             return false;
         }
-        switch (capability) {
-            case CONNECTION_POOL:
-            case PROXY:
-            case CUSTOM_SSL:
-            case REDIRECT:
-                return true;
-            default:
-                return false;
-        }
+        return switch (capability) {
+            case CONNECTION_POOL, PROXY, CUSTOM_SSL, REDIRECT -> true;
+            default -> false;
+        };
     }
 
     @Override
@@ -106,9 +104,39 @@ public class ApacheHttpProvider implements HttpProvider {
         URI uri = HttpRequestUtil.resolveUri(request);
         String method = HttpRequestUtil.resolveMethod(request);
         HttpClientConfig cfg = this.config;
+        HttpUriRequestBase httpRequest = buildHttpRequest(request, uri, method, cfg);
+        applyRequestConfig(httpRequest, request, cfg);
+        try {
+            return client().execute(httpRequest, this::toResponse);
+        } catch (Exception e) {
+            return HttpResponseUtil.errorResponse(e);
+        }
+    }
+
+    /**
+     * 构建 Apache 请求对象
+     *
+     * @param request 请求对象
+     * @param uri     完整请求 URI
+     * @param method  HTTP 方法
+     * @param cfg     客户端配置
+     * @return Apache 请求对象
+     */
+    private HttpUriRequestBase buildHttpRequest(HRequest request, URI uri, String method, HttpClientConfig cfg) {
         HttpUriRequestBase httpRequest = new HttpUriRequestBase(method, uri);
-        Map<String, List<String>> headers = HttpHeaderUtil.buildRequestHeaders(
-                request, cfg != null ? cfg.getEffectiveDefaultHeaders() : null);
+        applyHeaders(httpRequest, HttpHeaderUtil.buildRequestHeaders(
+                request, cfg != null ? cfg.getEffectiveDefaultHeaders() : null));
+        applyBody(httpRequest, request, method);
+        return httpRequest;
+    }
+
+    /**
+     * 写入请求头
+     *
+     * @param httpRequest 请求对象
+     * @param headers     合并后的请求头
+     */
+    private void applyHeaders(HttpUriRequestBase httpRequest, Map<String, List<String>> headers) {
         for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
             for (String value : entry.getValue()) {
                 if (value != null) {
@@ -116,37 +144,55 @@ public class ApacheHttpProvider implements HttpProvider {
                 }
             }
         }
-        boolean bodyAllowed = HttpHeaderUtil.isBodyAllowed(method);
+    }
+
+    /**
+     * 设置请求体（字节体优先于字符串体，不携带体的方法忽略）
+     *
+     * @param httpRequest 请求对象
+     * @param request     原始请求
+     * @param method      HTTP 方法
+     */
+    private void applyBody(HttpUriRequestBase httpRequest, HRequest request, String method) {
+        if (!HttpHeaderUtil.isBodyAllowed(method)) {
+            return;
+        }
         byte[] bodyBytes = request.getBodyBytes();
-        String body = request.getBody();
-        if (bodyAllowed && bodyBytes != null && bodyBytes.length > 0) {
+        if (bodyBytes != null && bodyBytes.length > 0) {
             httpRequest.setEntity(new ByteArrayEntity(bodyBytes, (ContentType) null));
-        } else if (bodyAllowed && body != null && !body.isBlank()) {
+            return;
+        }
+        String body = request.getBody();
+        if (body != null && !body.isBlank()) {
             httpRequest.setEntity(new StringEntity(body, StandardCharsets.UTF_8));
         }
-        applyRequestConfig(httpRequest, request, cfg);
-        try {
-            return client().execute(httpRequest, response -> {
-                HResponse result = new HResponse();
-                ProtocolVersion version = response.getVersion();
-                result.setVersionSchema(version != null && version.getMajor() >= 2 ? 2 : 11);
-                result.setStatusCode(response.getCode());
-                Map<String, List<String>> headerMap = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-                for (Header header : response.getHeaders()) {
-                    headerMap.computeIfAbsent(header.getName(), key -> new ArrayList<>()).add(header.getValue());
-                }
-                result.setHeaders(HttpHeaderUtil.toMultiValueHeaders(headerMap));
-                result.setHeader(HttpHeaderUtil.toSingleValueHeaders(headerMap));
-                HttpEntity entity = response.getEntity();
-                if (entity != null) {
-                    result.setBody(EntityUtils.toString(entity, StandardCharsets.UTF_8));
-                }
-                result.setError(false);
-                return result;
-            });
-        } catch (Exception e) {
-            return HttpResponseUtil.errorResponse(e);
+    }
+
+    /**
+     * 将 Apache 响应转换为 {@link HResponse}
+     *
+     * @param response Apache 响应
+     * @return HResponse
+     * @throws IOException    IO异常
+     * @throws ParseException 解析异常
+     */
+    private HResponse toResponse(ClassicHttpResponse response) throws IOException, ParseException {
+        HResponse result = new HResponse();
+        ProtocolVersion version = response.getVersion();
+        result.setVersionSchema(version != null && version.getMajor() >= 2 ? 2 : 11);
+        result.setStatusCode(response.getCode());
+        Map<String, List<String>> headerMap = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Header header : response.getHeaders()) {
+            headerMap.computeIfAbsent(header.getName(), key -> new ArrayList<>()).add(header.getValue());
         }
+        result.setHeaders(HttpHeaderUtil.toMultiValueHeaders(headerMap));
+        result.setHeader(HttpHeaderUtil.toSingleValueHeaders(headerMap));
+        HttpEntity entity = response.getEntity();
+        if (entity != null) {
+            result.setBody(EntityUtils.toString(entity, StandardCharsets.UTF_8));
+        }
+        result.setError(false);
+        return result;
     }
 
     @Override
@@ -278,8 +324,7 @@ public class ApacheHttpProvider implements HttpProvider {
         if (request.getReadTimeout() <= 0 && request.getConnectTimeout() <= 0) {
             return;
         }
-        int readTimeoutMs = request.getReadTimeout() > 0 ? request.getReadTimeout()
-                : (cfg != null && cfg.getReadTimeoutMs() > 0 ? cfg.getReadTimeoutMs() : HttpClientConfig.DEFAULT_READ_TIMEOUT_MS);
+        int readTimeoutMs = resolveReadTimeout(request, cfg);
         RequestConfig.Builder requestConfigBuilder = RequestConfig.custom()
                 .setResponseTimeout(Timeout.ofMilliseconds(readTimeoutMs))
                 .setRedirectsEnabled(redirectsEnabled(cfg));
@@ -287,6 +332,23 @@ public class ApacheHttpProvider implements HttpProvider {
             requestConfigBuilder.setConnectTimeout(Timeout.ofMilliseconds(request.getConnectTimeout()));
         }
         httpRequest.setConfig(requestConfigBuilder.build());
+    }
+
+    /**
+     * 解析单次请求的响应超时（请求值优先，其次配置，最后内置默认）
+     *
+     * @param request 请求对象
+     * @param cfg     客户端配置
+     * @return 响应超时（毫秒）
+     */
+    private int resolveReadTimeout(HRequest request, HttpClientConfig cfg) {
+        if (request.getReadTimeout() > 0) {
+            return request.getReadTimeout();
+        }
+        if (cfg != null && cfg.getReadTimeoutMs() > 0) {
+            return cfg.getReadTimeoutMs();
+        }
+        return HttpClientConfig.DEFAULT_READ_TIMEOUT_MS;
     }
 
     /**

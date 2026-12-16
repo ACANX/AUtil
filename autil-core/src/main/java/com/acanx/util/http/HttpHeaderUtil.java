@@ -108,49 +108,88 @@ public final class HttpHeaderUtil {
      */
     public static Map<String, List<String>> buildRequestHeaders(HRequest request, Map<String, String> defaultHeaders) {
         Map<String, List<String>> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        if (defaultHeaders != null && !defaultHeaders.isEmpty()) {
-            defaultHeaders.forEach((name, value) -> {
-                if (name == null || value == null) {
-                    return;
-                }
-                List<String> values = headers.computeIfAbsent(name, key -> new ArrayList<>());
-                values.add(value);
-            });
-        }
+        addDefaultHeaders(headers, defaultHeaders);
         if (request == null) {
             return headers;
         }
-        Map<String, String> singleValueHeaders = request.getHeader();
-        if (singleValueHeaders != null && !singleValueHeaders.isEmpty()) {
-            singleValueHeaders.forEach((name, value) -> {
-                if (name == null || value == null) {
-                    return;
-                }
-                List<String> values = headers.computeIfAbsent(name, key -> new ArrayList<>());
-                values.clear();
-                values.add(value);
-            });
-        }
-        Map<String, List<String>> multiValueHeaders = request.getHeaders();
-        if (multiValueHeaders != null && !multiValueHeaders.isEmpty()) {
-            multiValueHeaders.forEach((name, values) -> {
-                if (name == null || values == null) {
-                    return;
-                }
-                List<String> target = headers.computeIfAbsent(name, key -> new ArrayList<>());
-                target.clear();
-                target.addAll(values);
-            });
-        }
-        Map<String, String> cookies = request.getCookies();
-        if (cookies != null && !cookies.isEmpty()) {
-            String cookieHeader = cookies.entrySet().stream()
-                    .map(URLUtil::encodeParameter)
-                    .collect(Collectors.joining("; "));
-            List<String> target = headers.computeIfAbsent(HTTPConst.COOKIE, key -> new ArrayList<>());
-            target.clear();
-            target.add(cookieHeader);
-        }
+        applySingleValueHeaders(headers, request.getHeader());
+        applyMultiValueHeaders(headers, request.getHeaders());
+        applyCookies(headers, request.getCookies());
         return headers;
+    }
+
+    /**
+     * 写入默认请求头
+     *
+     * @param headers        目标请求头
+     * @param defaultHeaders 默认请求头，可为 null
+     */
+    private static void addDefaultHeaders(Map<String, List<String>> headers, Map<String, String> defaultHeaders) {
+        if (defaultHeaders == null || defaultHeaders.isEmpty()) {
+            return;
+        }
+        defaultHeaders.forEach((name, value) -> {
+            if (name != null && value != null) {
+                headers.computeIfAbsent(name, key -> new ArrayList<>()).add(value);
+            }
+        });
+    }
+
+    /**
+     * 写入单值请求头（覆盖同名默认头）
+     *
+     * @param headers            目标请求头
+     * @param singleValueHeaders 单值请求头，可为 null
+     */
+    private static void applySingleValueHeaders(Map<String, List<String>> headers, Map<String, String> singleValueHeaders) {
+        if (singleValueHeaders == null || singleValueHeaders.isEmpty()) {
+            return;
+        }
+        singleValueHeaders.forEach((name, value) -> {
+            if (name == null || value == null) {
+                return;
+            }
+            List<String> values = headers.computeIfAbsent(name, key -> new ArrayList<>());
+            values.clear();
+            values.add(value);
+        });
+    }
+
+    /**
+     * 写入多值请求头（覆盖同名头）
+     *
+     * @param headers           目标请求头
+     * @param multiValueHeaders 多值请求头，可为 null
+     */
+    private static void applyMultiValueHeaders(Map<String, List<String>> headers, Map<String, List<String>> multiValueHeaders) {
+        if (multiValueHeaders == null || multiValueHeaders.isEmpty()) {
+            return;
+        }
+        multiValueHeaders.forEach((name, values) -> {
+            if (name == null || values == null) {
+                return;
+            }
+            List<String> target = headers.computeIfAbsent(name, key -> new ArrayList<>());
+            target.clear();
+            target.addAll(values);
+        });
+    }
+
+    /**
+     * 写入 Cookie 请求头（覆盖同名头）
+     *
+     * @param headers 目标请求头
+     * @param cookies Cookie 键值，可为 null
+     */
+    private static void applyCookies(Map<String, List<String>> headers, Map<String, String> cookies) {
+        if (cookies == null || cookies.isEmpty()) {
+            return;
+        }
+        String cookieHeader = cookies.entrySet().stream()
+                .map(URLUtil::encodeParameter)
+                .collect(Collectors.joining("; "));
+        List<String> target = headers.computeIfAbsent(HTTPConst.COOKIE, key -> new ArrayList<>());
+        target.clear();
+        target.add(cookieHeader);
     }
 }

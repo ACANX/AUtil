@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -53,6 +54,8 @@ public abstract class AbstractHttpProviderContractTest {
 
     private static ExecutorService executor;
 
+    private static ScheduledExecutorService scheduler;
+
     /**
      * 被测提供者（子类提供具体实现）
      *
@@ -64,6 +67,7 @@ public abstract class AbstractHttpProviderContractTest {
     static void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         executor = Executors.newCachedThreadPool();
+        scheduler = Executors.newSingleThreadScheduledExecutor();
         server.setExecutor(executor);
         server.createContext("/", AbstractHttpProviderContractTest::handle);
         server.start();
@@ -77,6 +81,9 @@ public abstract class AbstractHttpProviderContractTest {
         }
         if (executor != null) {
             executor.shutdownNow();
+        }
+        if (scheduler != null) {
+            scheduler.shutdownNow();
         }
     }
 
@@ -128,7 +135,7 @@ public abstract class AbstractHttpProviderContractTest {
 
     @Test
     void postByteBody() {
-        byte[] bytes = new byte[]{0, 1, 2, (byte) 0xFF, (byte) 0x80, 65, 66, 67};
+        byte[] bytes = {0, 1, 2, (byte) 0xFF, (byte) 0x80, 65, 66, 67};
         Map<String, String> header = new HashMap<>();
         header.put("Content-Type", "application/octet-stream");
         HResponse response = provider().send(HRequest.builder()
@@ -359,6 +366,7 @@ public abstract class AbstractHttpProviderContractTest {
      */
     private static void handle(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
+        boolean deferredClose = false;
         try {
             if ("/plain".equals(path)) {
                 exchange.getResponseHeaders().add("X-Single", "one");
@@ -387,19 +395,30 @@ public abstract class AbstractHttpProviderContractTest {
                 int code = Integer.parseInt(path.substring("/status/".length()));
                 send(exchange, code, "status-" + code);
             } else if ("/slow".equals(path)) {
-                try {
-                    Thread.sleep(700);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                try {
-                    send(exchange, 200, "slow");
-                } catch (IOException ignored) {
-                    // 客户端可能已超时断开连接
-                }
+                deferredClose = true;
+                scheduler.schedule(() -> delayedSend(exchange, 200, "slow"), 700, TimeUnit.MILLISECONDS);
             } else {
                 send(exchange, 404, "not-found");
             }
+        } finally {
+            if (!deferredClose) {
+                exchange.close();
+            }
+        }
+    }
+
+    /**
+     * 延迟发送响应（用于超时测试）
+     *
+     * @param exchange 请求交换对象
+     * @param status   状态码
+     * @param body     响应体
+     */
+    private static void delayedSend(HttpExchange exchange, int status, String body) {
+        try {
+            send(exchange, status, body);
+        } catch (IOException ignored) {
+            // 客户端可能已超时断开连接
         } finally {
             exchange.close();
         }

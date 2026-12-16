@@ -6,9 +6,9 @@ import com.acanx.util.http.HRequest;
 import com.acanx.util.http.HResponse;
 import com.acanx.util.http.HttpCapability;
 import com.acanx.util.http.HttpClientConfig;
-import com.acanx.util.http.HttpException;
 import com.acanx.util.http.HttpHeaderUtil;
 import com.acanx.util.http.HttpProvider;
+import com.acanx.util.http.HttpRedirectPolicy;
 import com.acanx.util.http.HttpRequestUtil;
 import com.acanx.util.http.HttpResponseUtil;
 import com.acanx.util.http.HttpVersion;
@@ -66,16 +66,10 @@ public class JdkHttpProvider implements HttpProvider {
         if (capability == null) {
             return false;
         }
-        switch (capability) {
-            case HTTP_2:
-            case ASYNC:
-            case PROXY:
-            case CUSTOM_SSL:
-            case REDIRECT:
-                return true;
-            default:
-                return false;
-        }
+        return switch (capability) {
+            case HTTP_2, ASYNC, PROXY, CUSTOM_SSL, REDIRECT -> true;
+            default -> false;
+        };
     }
 
     @Override
@@ -119,8 +113,8 @@ public class JdkHttpProvider implements HttpProvider {
                 .handle((httpResponse, error) -> {
                     if (error != null) {
                         Throwable cause = HttpResponseUtil.unwrap(error);
-                        if (cause instanceof InterruptedException) {
-                            return interruptedResponse((InterruptedException) cause);
+                        if (cause instanceof InterruptedException interrupted) {
+                            return interruptedResponse(interrupted);
                         }
                         return HttpResponseUtil.errorResponse(cause);
                     }
@@ -234,17 +228,10 @@ public class JdkHttpProvider implements HttpProvider {
      * @return JDK 重定向策略
      */
     private HttpClient.Redirect redirectPolicyOf(HttpClientConfig cfg) {
-        if (cfg == null || cfg.getRedirectPolicy() == null) {
+        if (cfg == null || cfg.getRedirectPolicy() != HttpRedirectPolicy.NEVER) {
             return HttpClient.Redirect.NORMAL;
         }
-        switch (cfg.getRedirectPolicy()) {
-            case NEVER:
-                return HttpClient.Redirect.NEVER;
-            case NORMAL:
-            case ALWAYS:
-            default:
-                return HttpClient.Redirect.NORMAL;
-        }
+        return HttpClient.Redirect.NEVER;
     }
 
     /**

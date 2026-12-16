@@ -9,6 +9,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * HTTP SPI 装载与选择器
@@ -31,6 +33,11 @@ public final class HttpProviders {
 
     /** 显式指定提供者的系统属性名 */
     public static final String PROVIDER_PROPERTY = "autil.http.provider";
+
+    /** 提供者加载失败次数上限，避免极端情况下迭代异常导致死循环 */
+    private static final int MAX_LOAD_FAILURES = 64;
+
+    private static final Logger LOGGER = Logger.getLogger(HttpProviders.class.getName());
 
     private static final Object LOCK = new Object();
 
@@ -125,32 +132,7 @@ public final class HttpProviders {
      */
     private static List<HttpProvider> loadAvailable() {
         List<HttpProvider> providers = new ArrayList<>();
-        Iterator<HttpProvider> iterator = ServiceLoader.load(HttpProvider.class).iterator();
-        int failures = 0;
-        while (true) {
-            try {
-                if (!iterator.hasNext()) {
-                    break;
-                }
-                HttpProvider provider = iterator.next();
-                if (provider.isAvailable()) {
-                    System.out.println("[SPI][com.acanx.util.http.HttpProvider] " + provider.getProviderName());
-                    providers.add(provider);
-                }
-            } catch (ServiceConfigurationError e) {
-                // 单个实现实例化失败时跳过，继续加载后续实现
-                if (++failures > 64) {
-                    break;
-                }
-                continue;
-            } catch (Throwable t) {
-                // 单个实现探测异常时跳过
-                if (++failures > 64) {
-                    break;
-                }
-                continue;
-            }
-        }
+        collectAvailable(providers);
         providers.sort(Comparator.comparingInt(HttpProvider::getPriority).reversed()
                 .thenComparing(provider -> provider.getClass().getName()));
         HttpClientConfig config = defaultConfig;
@@ -160,6 +142,45 @@ public final class HttpProviders {
             }
         }
         return Collections.unmodifiableList(providers);
+    }
+
+    /**
+     * 通过 ServiceLoader 收集可用提供者
+     *
+     * @param providers 收集结果容器
+     */
+    private static void collectAvailable(List<HttpProvider> providers) {
+        Iterator<HttpProvider> iterator = ServiceLoader.load(HttpProvider.class).iterator();
+        int failures = 0;
+        boolean hasMore = true;
+        while (hasMore && failures < MAX_LOAD_FAILURES) {
+            try {
+                if (!iterator.hasNext()) {
+                    hasMore = false;
+                } else {
+                    addIfAvailable(iterator.next(), providers);
+                }
+            } catch (ServiceConfigurationError e) {
+                failures++;
+                LOGGER.log(Level.FINE, "加载HTTP提供者失败，已跳过", e);
+            } catch (Exception e) {
+                failures++;
+                LOGGER.log(Level.FINE, "探测HTTP提供者失败，已跳过", e);
+            }
+        }
+    }
+
+    /**
+     * 可用时加入提供者列表
+     *
+     * @param provider  提供者
+     * @param providers 收集结果容器
+     */
+    private static void addIfAvailable(HttpProvider provider, List<HttpProvider> providers) {
+        if (provider.isAvailable()) {
+            LOGGER.info(() -> "[SPI][com.acanx.util.http.HttpProvider] " + provider.getProviderName());
+            providers.add(provider);
+        }
     }
 
     /**
@@ -174,7 +195,7 @@ public final class HttpProviders {
             String target = explicit.trim();
             for (HttpProvider provider : providers) {
                 if (target.equals(provider.getProviderName()) || target.equals(provider.getClass().getName())) {
-                    System.out.println("启用HTTP工具服务提供者:" + provider.getProviderName());
+                    LOGGER.info(() -> "启用HTTP工具服务提供者:" + provider.getProviderName());
                     return provider;
                 }
             }
@@ -186,7 +207,7 @@ public final class HttpProviders {
                     + "(http-jhc / http-ahc / http-ohc)");
         }
         HttpProvider provider = providers.get(0);
-        System.out.println("启用HTTP工具服务提供者:" + provider.getProviderName());
+        LOGGER.info(() -> "启用HTTP工具服务提供者:" + provider.getProviderName());
         return provider;
     }
 
@@ -202,7 +223,7 @@ public final class HttpProviders {
         }
         StringBuilder sb = new StringBuilder();
         for (HttpProvider provider : providers) {
-            if (sb.length() > 0) {
+            if (!sb.isEmpty()) {
                 sb.append(", ");
             }
             sb.append(provider.getProviderName());
