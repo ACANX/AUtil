@@ -7,8 +7,8 @@ import java.util.Map;
  *   HContext
  */
 public class HContext {
-    private String versionSchema;
-    
+    private int versionSchema;
+
     private HRequest request;
 
     private HResponse response;
@@ -28,6 +28,14 @@ public class HContext {
      */
     public HContext(HRequest request) {
         this.request = request;
+    }
+
+    public int getVersionSchema() {
+        return versionSchema;
+    }
+
+    public void setVersionSchema(int versionSchema) {
+        this.versionSchema = versionSchema;
     }
 
     public HRequest getRequest() {

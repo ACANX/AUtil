@@ -3,6 +3,7 @@ package com.acanx.util.http;
 import com.acanx.c.HTTPConst;
 
 import java.net.http.HttpClient;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -16,8 +17,7 @@ public class HRequest {
     private String url;
     private Map<String, String> params;
     private Map<String, String> header;
-    // TODO 改成List类型的值
-    private Map<String, String> headers;
+    private Map<String, List<String>> headers;
     private Map<String, String> cookies;
     private String body;
     /**
@@ -41,7 +41,35 @@ public class HRequest {
     public String getMethod() { return method; }
     public String getUrl() { return url; }
     public Map<String, String> getParams() { return params; }
-    public Map<String, String> getHeaders() { return headers; }
+
+    public Map<String, String> getHeader() {
+        return header;
+    }
+
+    public void setHeader(Map<String, String> header) {
+        this.header = header;
+    }
+
+    public String getHeader(String key) {
+        return getHeader(key);
+    }
+
+    public List<String> getHeaders(String key) {
+        return getHeaders().get(key);
+    }
+
+
+
+    public void setHeaders(Map<String, String> headers) {
+        this.setHeaders(headers);
+    }
+
+    public int getVersionSchema() {
+        return versionSchema;
+    }
+
+    public Map<String, List<String>> getHeaders() { return headers; }
+
     public Map<String, String> getCookies() { return cookies; }
     public String getBody() { return body; }
     public byte[] getBodyBytes() { return bodyBytes; }
@@ -73,8 +101,11 @@ public class HRequest {
             config.params = params;
             return this;
         }
-
-        public Builder headers(Map<String, String> headers) {
+        public Builder header(Map<String, String> header) {
+            config.header = header;
+            return this;
+        }
+        public Builder headers(Map<String, List<String>> headers) {
             config.headers = headers;
             return this;
         }
@@ -113,18 +144,18 @@ public class HRequest {
         }
 
         public Builder authorization(String token) {
-            if (config.headers == null) {
-                config.headers = new java.util.HashMap<>();
+            if (config.header == null) {
+                config.header = new java.util.HashMap<>();
             }
-            config.headers.put(HTTPConst.AUTHORIZATION, token);
+            config.header.put(HTTPConst.AUTHORIZATION, token);
             return this;
         }
 
         public Builder contentType(String type) {
-            if (config.headers == null) {
-                config.headers = new java.util.HashMap<>();
+            if (config.header == null) {
+                config.header = new java.util.HashMap<>();
             }
-            config.headers.put(HTTPConst.CONTENT_TYPE, type);
+            config.header.put(HTTPConst.CONTENT_TYPE, type);
             return this;
         }
 
