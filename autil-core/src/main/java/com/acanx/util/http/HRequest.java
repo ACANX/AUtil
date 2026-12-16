@@ -9,7 +9,7 @@ import java.util.Map;
  *  HttpRequest
  */
 public class HRequest {
-    private int versionSchema = 11;
+    private final int versionSchema = 11;
     // 其他字段保持不变
     private HttpClient.Version httpVersion = HttpClient.Version.HTTP_2;
     private String method = HTTPConst.GET;
