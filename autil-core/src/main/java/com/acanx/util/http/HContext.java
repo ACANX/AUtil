@@ -7,7 +7,7 @@ import java.util.Map;
  *   HContext
  */
 public class HContext {
-    private String version;
+    private String versionSchema;
     
     private HRequest request;
 
