@@ -24,6 +24,31 @@ AUtil (ACANX-Util) ACANX open source tool library, encapsulating common tool met
 </dependency>
 ```
 
+### HTTP (autil-http)
+
+`autil-http` provides the `HttpProvider` SPI and reuses `HRequest` / `HResponse` from `autil-core`. Add one implementation module and the provider is auto-injected via `ServiceLoader`:
+
+| Module | Description |
+| --- | --- |
+| `http-core` | SPI contract, configuration, utilities and `HttpUtil` facade |
+| `http-jhc` | JDK `HttpClient` implementation (no third-party dependencies) |
+| `http-ahc` | Apache HttpClient 5 implementation |
+| `http-ohc` | OkHttp implementation |
+
+```xml
+<dependency>
+  <groupId>com.acanx.util</groupId>
+  <artifactId>http-jhc</artifactId>
+  <version>1.3.2</version>
+</dependency>
+```
+
+```java
+HResponse response = HttpUtil.send(HRequest.builder()
+        .url("https://example.com/api")
+        .build());
+```
+
 ### Java API Docs
 
 - [AUtil Online API Docs](https://docs.acanx.com/Java/AUtil/index.html) 
