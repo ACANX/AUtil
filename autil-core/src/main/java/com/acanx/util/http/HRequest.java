@@ -3,19 +3,21 @@ package com.acanx.util.http;
 import com.acanx.c.HTTPConst;
 
 import java.net.http.HttpClient;
+import java.util.List;
 import java.util.Map;
 
 /**
  *  HttpRequest
  */
 public class HRequest {
-
+    private final int versionSchema = 11;
     // 其他字段保持不变
     private HttpClient.Version httpVersion = HttpClient.Version.HTTP_2;
     private String method = HTTPConst.GET;
     private String url;
     private Map<String, String> params;
-    private Map<String, String> headers;
+    private Map<String, String> header;
+    private Map<String, List<String>> headers;
     private Map<String, String> cookies;
     private String body;
     /**
@@ -39,7 +41,70 @@ public class HRequest {
     public String getMethod() { return method; }
     public String getUrl() { return url; }
     public Map<String, String> getParams() { return params; }
-    public Map<String, String> getHeaders() { return headers; }
+
+    public Map<String, String> getHeader() {
+        return header;
+    }
+
+    public void setHeader(Map<String, String> header) {
+        this.header = header;
+    }
+
+    /**
+     * 获取单值请求头
+     *
+     * <p>键名忽略大小写（与 {@code HttpURLConnection} 的请求头语义一致）。</p>
+     *
+     * @param key 头名称
+     * @return    头值，不存在时返回 null
+     */
+    public String getHeader(String key) {
+        if (header == null || key == null) {
+            return null;
+        }
+        for (Map.Entry<String, String> entry : header.entrySet()) {
+            if (key.equalsIgnoreCase(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 获取多值请求头
+     *
+     * <p>键名忽略大小写；{@link #headers} 尚未设置时返回 null，不抛 NPE。</p>
+     *
+     * @param key 头名称
+     * @return    头值列表，不存在时返回 null
+     */
+    public List<String> getHeaders(String key) {
+        if (headers == null || key == null) {
+            return null;
+        }
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (key.equalsIgnoreCase(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 设置多值请求头
+     *
+     * @param headers 多值请求头
+     */
+    public void setHeaders(Map<String, List<String>> headers) {
+        this.headers = headers;
+    }
+
+    public int getVersionSchema() {
+        return versionSchema;
+    }
+
+    public Map<String, List<String>> getHeaders() { return headers; }
+
     public Map<String, String> getCookies() { return cookies; }
     public String getBody() { return body; }
     public byte[] getBodyBytes() { return bodyBytes; }
@@ -71,8 +136,11 @@ public class HRequest {
             config.params = params;
             return this;
         }
-
-        public Builder headers(Map<String, String> headers) {
+        public Builder header(Map<String, String> header) {
+            config.header = header;
+            return this;
+        }
+        public Builder headers(Map<String, List<String>> headers) {
             config.headers = headers;
             return this;
         }
@@ -111,18 +179,18 @@ public class HRequest {
         }
 
         public Builder authorization(String token) {
-            if (config.headers == null) {
-                config.headers = new java.util.HashMap<>();
+            if (config.header == null) {
+                config.header = new java.util.HashMap<>();
             }
-            config.headers.put(HTTPConst.AUTHORIZATION, token);
+            config.header.put(HTTPConst.AUTHORIZATION, token);
             return this;
         }
 
         public Builder contentType(String type) {
-            if (config.headers == null) {
-                config.headers = new java.util.HashMap<>();
+            if (config.header == null) {
+                config.header = new java.util.HashMap<>();
             }
-            config.headers.put(HTTPConst.CONTENT_TYPE, type);
+            config.header.put(HTTPConst.CONTENT_TYPE, type);
             return this;
         }
 

@@ -9,14 +9,31 @@ import java.util.Map;
  *  HttpResponse
  */
 public class HResponse implements AutoCloseable {
-
+    private int versionSchema;
     private int statusCode;
+    private Map<String, String> header;
     private Map<String, List<String>> headers;
     private String body;
     private boolean error;
     private String errorMessage;
     private String stackTrace;
     private boolean closed = false;
+
+    public int getVersionSchema() {
+        return versionSchema;
+    }
+
+    public void setVersionSchema(int versionSchema) {
+        this.versionSchema = versionSchema;
+    }
+
+    public Map<String, String> getHeader() {
+        return header;
+    }
+
+    public void setHeader(Map<String, String> header) {
+        this.header = header;
+    }
 
     /**
      * Getters and Setters
@@ -96,26 +113,53 @@ public class HResponse implements AutoCloseable {
      * @return   获取特定响应头的第一个值
      */
     public String getHeader(String name) {
-        if (headers == null) return null;
-        List<String> values = headers.get(name);
-        return values != null && !values.isEmpty() ? values.get(0) : null;
+        if (header == null) return null;
+        return header.get(name);
     }
 
     /**
      *  获取所有Cookie
+     *
+     *  <p>单值响应头存放在 {@link #header}，多值响应头存放在 {@link #headers}，
+     *  因此这里两处都取：多值的取 {@code headers}，单值的取 {@code header}。</p>
      * @return   所有Cookie
      */
     public Map<String, String> getCookies() {
-        if (headers == null){
-            return null;
+        java.util.List<String> cookieHeaders = new java.util.ArrayList<>();
+        if (headers != null) {
+            java.util.List<String> multi = headers.get(HTTPConst.SET_COOKIE);
+            if (multi == null) {
+                for (Map.Entry<String, java.util.List<String>> entry : headers.entrySet()) {
+                    if (HTTPConst.SET_COOKIE.equalsIgnoreCase(entry.getKey())) {
+                        multi = entry.getValue();
+                        break;
+                    }
+                }
+            }
+            if (multi != null) {
+                cookieHeaders.addAll(multi);
+            }
         }
-        List<String> cookieHeaders = headers.get(HTTPConst.SET_COOKIE);
-        if (cookieHeaders == null){
+        if (header != null) {
+            String single = header.get(HTTPConst.SET_COOKIE);
+            if (single == null) {
+                for (Map.Entry<String, String> entry : header.entrySet()) {
+                    if (HTTPConst.SET_COOKIE.equalsIgnoreCase(entry.getKey())) {
+                        single = entry.getValue();
+                        break;
+                    }
+                }
+            }
+            if (single != null) {
+                cookieHeaders.add(single);
+            }
+        }
+        if (cookieHeaders.isEmpty()) {
             return null;
         }
         Map<String, String> cookies = new java.util.HashMap<>();
-        for (String header : cookieHeaders) {
-            String[] parts = header.split(";")[0].split("=");
+        for (String cookieHeader : cookieHeaders) {
+            String[] parts = cookieHeader.split(";")[0].split("=");
             if (parts.length >= 2) {
                 cookies.put(parts[0].trim(), parts[1].trim());
             }

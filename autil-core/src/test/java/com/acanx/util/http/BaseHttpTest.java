@@ -14,10 +14,10 @@ class BaseHttpTest {
         Map<String, String> params = new HashMap<>();
         params.put("page", "1");
         params.put("size", "10");
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Authorization", "Bearer abc123");
-        headers.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36");
-        HContext context = new HContext(HRequest.builder().url("https://httpbin.org/get").params(params).headers(headers).build());
+        Map<String, String> header = new HashMap<>();
+        header.put("Authorization", "Bearer abc123");
+        header.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36");
+        HContext context = new HContext(HRequest.builder().url("https://httpbin.org/get").params(params).header(header).build());
         BaseHTTP.execute(context);
         HResponse response = context.getResponse();
         System.out.println("Status: " + response.getStatusCode());
@@ -34,15 +34,15 @@ class BaseHttpTest {
 
     @Test
     void postJson() {
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Authorization", "Bearer abc123");
-        headers.put(HTTPConst.CONTENT_TYPE, "application/json");
+        Map<String, String> header = new HashMap<>();
+        header.put("Authorization", "Bearer abc123");
+        header.put(HTTPConst.CONTENT_TYPE, "application/json");
         Map<String, String> cookies = new HashMap<>();
         cookies.put("sessionId", "xyz789");
         // 这里需要重新实现
-        headers.put(HTTPConst.COOKIE, cookies.toString());
+        header.put(HTTPConst.COOKIE, cookies.toString());
         String jsonBody = "{\"username\":\"admin\",\"password\":\"123456\"}";
-        HResponse response1 = BaseHTTP.post("https://httpbin.org/post", headers, jsonBody);
+        HResponse response1 = BaseHTTP.post("https://httpbin.org/post", header, jsonBody);
         System.out.println(response1.getBody());
     }
 
