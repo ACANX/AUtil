@@ -24,6 +24,31 @@ AUtil(ACANX-Util) ACANX开源的工具库，封装了字符串、文件、IO、�
 </dependency>
 ```
 
+### HTTP 模块（autil-http）
+
+`autil-http` 提供 `HttpProvider` SPI，并复用 `autil-core` 中的 `HRequest` / `HResponse`；引入任一实现模块即通过 `ServiceLoader` 自动注入：
+
+| 模块 | 说明 |
+| --- | --- |
+| `http-core` | SPI 契约、配置、工具与 `HttpUtil` 门面 |
+| `http-jhc` | JDK `HttpClient` 实现（零第三方依赖） |
+| `http-ahc` | Apache HttpClient 5 实现 |
+| `http-ohc` | OkHttp 实现 |
+
+```xml
+<dependency>
+  <groupId>com.acanx.util</groupId>
+  <artifactId>http-jhc</artifactId>
+  <version>1.3.2</version>
+</dependency>
+```
+
+```java
+HResponse response = HttpUtil.send(HRequest.builder()
+        .url("https://example.com/api")
+        .build());
+```
+
 ### 开发文档
 
 - [在线文档](https://docs.acanx.com/Java/AUtil/index.html)
